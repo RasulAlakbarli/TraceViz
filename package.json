@@ -1,0 +1,48 @@
+{
+  "name": "traceviz",
+  "displayName": "TraceViz",
+  "description": "Visualize model traces (JSONL/JSON) in VS Code",
+  "version": "0.1.0",
+  "publisher": "traceviz",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Visualization"
+  ],
+  "activationEvents": [],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "traceviz.openTrace",
+        "title": "TraceViz: Open Trace File"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "traceviz.traceViewer",
+        "displayName": "TraceViz",
+        "selector": [
+          {
+            "filenamePattern": "*.jsonl"
+          },
+          {
+            "filenamePattern": "*.log"
+          }
+        ],
+        "priority": "option"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "npx @vscode/vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.2",
+    "@types/vscode": "^1.80.0",
+    "typescript": "^5.3.0"
+  }
+}

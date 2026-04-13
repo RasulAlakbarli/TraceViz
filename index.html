@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TraceViz - Model Trace Visualizer</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface2: #1c2128;
+    --border: #30363d;
+    --text: #e6edf3;
+    --text-muted: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --red: #f85149;
+    --orange: #d29922;
+    --purple: #bc8cff;
+    --cyan: #39d2c0;
+    --diff-add-bg: #12261e;
+    --diff-del-bg: #2d1215;
+    --diff-add-border: #1a4d2e;
+    --diff-del-border: #5c2125;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+
+  /* Header */
+  .header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .header h1 {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--accent);
+    white-space: nowrap;
+  }
+  .header .stats {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .header .controls {
+    display: flex;
+    gap: 8px;
+  }
+  .btn {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 6px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: background 0.15s;
+  }
+  .btn:hover { background: var(--border); }
+  .btn-primary {
+    background: #1f6feb;
+    border-color: #1f6feb;
+    color: #fff;
+  }
+  .btn-primary:hover { background: #388bfd; }
+
+  /* Drop zone */
+  .drop-zone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: calc(100vh - 57px);
+    padding: 40px;
+    text-align: center;
+  }
+  .drop-zone.drag-over .drop-box {
+    border-color: var(--accent);
+    background: rgba(88, 166, 255, 0.05);
+  }
+  .drop-box {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 60px 80px;
+    transition: all 0.2s;
+    max-width: 560px;
+  }
+  .drop-box h2 {
+    font-size: 22px;
+    margin-bottom: 8px;
+    color: var(--text);
+  }
+  .drop-box p {
+    color: var(--text-muted);
+    font-size: 14px;
+    margin-bottom: 20px;
+  }
+  .drop-box code {
+    background: var(--surface2);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 13px;
+  }
+  #file-input { display: none; }
+
+  /* Trace container */
+  .trace-container {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 24px 16px 80px;
+  }
+
+  /* Turn groups */
+  .turn-group {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 16px;
+    overflow: hidden;
+    border-left: 3px solid var(--border);
+  }
+  .turn-group[data-lead="assistant"] { border-left-color: var(--accent); }
+  .turn-group[data-lead="user"] { border-left-color: var(--purple); }
+  .turn-group[data-lead="system"] { border-left-color: var(--orange); }
+  .turn-group[data-lead="tool"] { border-left-color: var(--green); }
+  .turn-group .message:not(:last-child) {
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* Message */
+  .message {
+    overflow: hidden;
+  }
+  .msg-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.1s;
+  }
+  .msg-header:hover {
+    background: rgba(255,255,255,0.02);
+  }
+  .msg-badge {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .badge-assistant {
+    background: rgba(88, 166, 255, 0.15);
+    color: var(--accent);
+  }
+  .badge-tool {
+    background: rgba(63, 185, 80, 0.15);
+    color: var(--green);
+  }
+  .badge-user {
+    background: rgba(188, 140, 255, 0.15);
+    color: var(--purple);
+  }
+  .badge-system {
+    background: rgba(210, 153, 34, 0.15);
+    color: var(--orange);
+  }
+  .msg-summary {
+    font-size: 13px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+  .msg-index {
+    font-size: 11px;
+    color: var(--text-muted);
+    opacity: 0.5;
+    font-variant-numeric: tabular-nums;
+  }
+  .chevron {
+    color: var(--text-muted);
+    font-size: 12px;
+    transition: transform 0.15s;
+    flex-shrink: 0;
+  }
+  .message.expanded .chevron {
+    transform: rotate(90deg);
+  }
+  .msg-body {
+    display: none;
+    padding: 0 16px 16px;
+  }
+  .message.expanded .msg-body {
+    display: block;
+  }
+
+  /* Content blocks */
+  .content-text {
+    font-size: 14px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--text);
+    line-height: 1.7;
+  }
+
+  /* Tool call card */
+  .tool-call {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-top: 8px;
+  }
+  .tool-call-header {
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+  }
+  .tool-name {
+    font-weight: 600;
+    color: var(--cyan);
+  }
+  .tool-id {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-left: auto;
+    font-family: 'SF Mono', SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+  }
+
+  /* Code block */
+  .code-block {
+    background: var(--surface);
+    border-radius: 6px;
+    overflow-x: auto;
+    font-family: 'SF Mono', SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 12px 16px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    color: var(--text);
+  }
+
+  /* Diff rendering */
+  .diff-block {
+    font-family: 'SF Mono', SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+    font-size: 12px;
+    line-height: 1.6;
+    border-radius: 6px;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+  }
+  .diff-file {
+    padding: 6px 12px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-muted);
+    word-break: break-all;
+  }
+  .diff-line {
+    padding: 1px 12px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .diff-line.diff-add {
+    background: var(--diff-add-bg);
+    border-left: 3px solid var(--diff-add-border);
+  }
+  .diff-line.diff-del {
+    background: var(--diff-del-bg);
+    border-left: 3px solid var(--diff-del-border);
+  }
+  .diff-line.diff-marker {
+    color: var(--text-muted);
+    font-weight: 600;
+    background: rgba(255,255,255,0.02);
+  }
+
+  /* Tool result meta */
+  .tool-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .tool-meta-item {
+    font-size: 12px;
+    background: var(--surface2);
+    padding: 2px 8px;
+    border-radius: 4px;
+    color: var(--text-muted);
+  }
+  .tool-meta-item span {
+    color: var(--text);
+  }
+
+  /* Reasoning */
+  .reasoning {
+    background: rgba(210, 153, 34, 0.05);
+    border-left: 3px solid var(--orange);
+    padding: 12px 16px;
+    margin-bottom: 8px;
+    border-radius: 0 6px 6px 0;
+    font-size: 13px;
+    color: var(--text-muted);
+    white-space: pre-wrap;
+  }
+  .reasoning-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--orange);
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  /* Search bar */
+  .search-bar {
+    display: none;
+    padding: 0 24px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .search-bar.visible { display: flex; align-items: center; gap: 8px; padding-top: 8px; padding-bottom: 8px; }
+  .search-bar input {
+    flex: 1;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    outline: none;
+  }
+  .search-bar input:focus { border-color: var(--accent); }
+  .search-count { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+
+  /* Filter bar */
+  .filter-bar {
+    display: none;
+    padding: 8px 24px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .filter-bar.visible { display: flex; }
+  .filter-chip {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 12px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text-muted);
+    transition: all 0.15s;
+  }
+  .filter-chip.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(88,166,255,0.1);
+  }
+  .filter-label {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* Highlight matches */
+  mark {
+    background: rgba(210, 153, 34, 0.4);
+    color: inherit;
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+
+  .hidden { display: none !important; }
+
+  /* Bash command styling */
+  .bash-cmd {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border-radius: 6px;
+    font-family: 'SF Mono', SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+    font-size: 12px;
+  }
+  .bash-prompt {
+    color: var(--green);
+    user-select: none;
+    flex-shrink: 0;
+  }
+  .bash-text {
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  /* Code label */
+  .code-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 6px 14px 0;
+    font-weight: 600;
+  }
+
+  /* JSON args */
+  .json-args {
+    padding: 10px 14px;
+    font-family: 'SF Mono', SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    color: var(--text-muted);
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>TraceViz</h1>
+  <div class="controls" id="controls" style="display:none;">
+    <button class="btn" id="btn-search" title="Search (Ctrl+F)">Search</button>
+    <button class="btn" id="btn-filter">Filter</button>
+    <button class="btn" id="btn-expand-all">Expand All</button>
+    <button class="btn" id="btn-collapse-all">Collapse All</button>
+    <button class="btn" id="btn-load">Load New</button>
+  </div>
+  <div class="stats" id="stats"></div>
+</div>
+
+<div class="search-bar" id="search-bar">
+  <input type="text" id="search-input" placeholder="Search messages..." autocomplete="off">
+  <span class="search-count" id="search-count"></span>
+  <button class="btn" id="btn-clear-search">Clear</button>
+</div>
+
+<div class="filter-bar" id="filter-bar">
+  <span class="filter-label">Show:</span>
+  <span class="filter-chip active" data-role="assistant">Assistant</span>
+  <span class="filter-chip active" data-role="tool">Tool</span>
+  <span class="filter-chip active" data-role="user">User</span>
+  <span class="filter-chip active" data-role="system">System</span>
+</div>
+
+<div id="drop-zone" class="drop-zone">
+  <div class="drop-box">
+    <h2>Load a Trace File</h2>
+    <p>Drag & drop a <code>.jsonl</code> or <code>.json</code> file, or click to browse.<br>
+    Each line should be a JSON object with <code>role</code>, <code>content</code>, and/or <code>tool_calls</code>.</p>
+    <button class="btn btn-primary" onclick="document.getElementById('file-input').click()">Choose File</button>
+    <input type="file" id="file-input" accept=".jsonl,.json,.txt,.log">
+  </div>
+</div>
+
+<div class="trace-container hidden" id="trace-container"></div>
+
+<script>
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+const traceContainer = document.getElementById('trace-container');
+const controls = document.getElementById('controls');
+const stats = document.getElementById('stats');
+const searchBar = document.getElementById('search-bar');
+const searchInput = document.getElementById('search-input');
+const filterBar = document.getElementById('filter-bar');
+
+let messages = [];
+let traceMetadata = null;
+let activeFilters = new Set(['assistant', 'tool', 'user', 'system']);
+
+// Drag and drop
+document.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) dropZone.classList.remove('drag-over'); });
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) loadFile(file);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) loadFile(fileInput.files[0]); });
+
+// Buttons
+document.getElementById('btn-search').addEventListener('click', () => {
+  searchBar.classList.toggle('visible');
+  if (searchBar.classList.contains('visible')) searchInput.focus();
+});
+document.getElementById('btn-filter').addEventListener('click', () => {
+  filterBar.classList.toggle('visible');
+});
+document.getElementById('btn-expand-all').addEventListener('click', () => {
+  document.querySelectorAll('.message').forEach(m => m.classList.add('expanded'));
+});
+document.getElementById('btn-collapse-all').addEventListener('click', () => {
+  document.querySelectorAll('.message').forEach(m => m.classList.remove('expanded'));
+});
+document.getElementById('btn-load').addEventListener('click', () => {
+  fileInput.value = '';
+  fileInput.click();
+});
+
+// Search
+searchInput.addEventListener('input', () => performSearch());
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+    e.preventDefault();
+    searchBar.classList.add('visible');
+    searchInput.focus();
+  }
+  if (e.key === 'Escape') {
+    searchBar.classList.remove('visible');
+    clearSearch();
+  }
+});
+
+function clearSearch() {
+  searchInput.value = '';
+  document.getElementById('search-count').textContent = '';
+  document.querySelectorAll('.message').forEach(m => m.classList.remove('hidden'));
+  applyFilters();
+}
+document.getElementById('btn-clear-search').addEventListener('click', clearSearch);
+
+function performSearch() {
+  const q = searchInput.value.toLowerCase().trim();
+  if (!q) { clearSearch(); return; }
+  let count = 0;
+  document.querySelectorAll('.message').forEach(el => {
+    const idx = parseInt(el.dataset.index);
+    const msg = messages[idx];
+    const text = JSON.stringify(msg).toLowerCase();
+    const match = text.includes(q);
+    el.classList.toggle('hidden', !match);
+    if (match) count++;
+  });
+  updateGroupVisibility();
+  document.getElementById('search-count').textContent = `${count} match${count !== 1 ? 'es' : ''}`;
+}
+
+function toggleFilter(chip) {
+  const role = chip.dataset.role;
+  chip.classList.toggle('active');
+  if (chip.classList.contains('active')) activeFilters.add(role);
+  else activeFilters.delete(role);
+  applyFilters();
+}
+document.querySelectorAll('.filter-chip').forEach(chip => {
+  chip.addEventListener('click', () => toggleFilter(chip));
+});
+
+function applyFilters() {
+  document.querySelectorAll('.message').forEach(el => {
+    const idx = parseInt(el.dataset.index);
+    const role = messages[idx].role || 'unknown';
+    if (!activeFilters.has(role)) el.classList.add('hidden');
+  });
+  updateGroupVisibility();
+}
+
+function updateGroupVisibility() {
+  document.querySelectorAll('.turn-group').forEach(group => {
+    const hasVisible = group.querySelector('.message:not(.hidden)');
+    group.classList.toggle('hidden', !hasVisible);
+  });
+}
+
+function loadFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const text = reader.result.trim();
+    messages = [];
+    // Try JSONL first - skip non-JSON lines (e.g. VIBE_EXIT_CODE=0)
+    const lines = text.split('\n');
+    let skippedLines = [];
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+        skippedLines.push(trimmed);
+        continue;
+      }
+      try { messages.push(JSON.parse(trimmed)); }
+      catch { skippedLines.push(trimmed); }
+    }
+    // If no messages parsed, try as a single JSON array
+    if (messages.length === 0) {
+      try {
+        const arr = JSON.parse(text);
+        messages = Array.isArray(arr) ? arr : [arr];
+      } catch {
+        alert('Could not parse file. Expected JSONL or JSON array.');
+        return;
+      }
+    }
+    // Store metadata from skipped lines
+    if (skippedLines.length) {
+      const meta = skippedLines.filter(l => l.includes('='));
+      if (meta.length) {
+        traceMetadata = {};
+        meta.forEach(l => {
+          const [k, ...v] = l.split('=');
+          traceMetadata[k.trim()] = v.join('=').trim();
+        });
+      }
+    }
+    renderTrace();
+  };
+  reader.readAsText(file);
+}
+
+function escapeHtml(str) {
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function renderTrace() {
+  dropZone.classList.add('hidden');
+  traceContainer.classList.remove('hidden');
+  controls.style.display = 'flex';
+
+  const roleCounts = {};
+  messages.forEach(m => { roleCounts[m.role] = (roleCounts[m.role] || 0) + 1; });
+  const statParts = Object.entries(roleCounts).map(([r, c]) => `${c} ${r}`);
+  let statText = `${messages.length} messages (${statParts.join(', ')})`;
+  if (traceMetadata?.VIBE_EXIT_CODE !== undefined) {
+    const code = traceMetadata.VIBE_EXIT_CODE;
+    statText += ` | Exit: ${code}`;
+  }
+  stats.textContent = statText;
+
+  traceContainer.innerHTML = '';
+
+  // Group messages into turns: assistant + following tool results form one group
+  const groups = [];
+  let current = null;
+  messages.forEach((msg, i) => {
+    if (msg.role === 'assistant') {
+      current = { msgs: [{ msg, i }] };
+      groups.push(current);
+    } else if (msg.role === 'tool' && current) {
+      current.msgs.push({ msg, i });
+    } else {
+      current = { msgs: [{ msg, i }] };
+      groups.push(current);
+      current = null;
+    }
+  });
+
+  groups.forEach(group => {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'turn-group';
+    wrapper.dataset.lead = group.msgs[0].msg.role || 'unknown';
+    group.msgs.forEach(({ msg, i }) => {
+      wrapper.appendChild(createMessageEl(msg, i));
+    });
+    traceContainer.appendChild(wrapper);
+  });
+}
+
+function getSummary(msg) {
+  if (msg.role === 'assistant') {
+    if (msg.tool_calls && msg.tool_calls.length) {
+      const names = msg.tool_calls.map(tc => tc.function?.name || 'unknown');
+      return `Called: ${names.join(', ')}`;
+    }
+    if (msg.content) return truncate(msg.content, 120);
+    return '(empty)';
+  }
+  if (msg.role === 'tool') {
+    const name = msg.name || 'tool';
+    const content = msg.content || '';
+    const preview = truncate(content.split('\n')[0], 80);
+    return `${name}: ${preview}`;
+  }
+  if (msg.content) return truncate(String(msg.content), 120);
+  return '(empty)';
+}
+
+function truncate(s, n) {
+  return s.length > n ? s.slice(0, n) + '...' : s;
+}
+
+function createMessageEl(msg, index) {
+  const div = document.createElement('div');
+  const role = msg.role || 'unknown';
+  div.className = `message`;
+  div.dataset.role = role;
+  div.dataset.index = index;
+
+  const badgeClass = `badge-${role}`;
+
+  div.innerHTML = `
+    <div class="msg-header">
+      <span class="chevron">&#9654;</span>
+      <span class="msg-badge ${badgeClass}">${escapeHtml(role)}</span>
+      <span class="msg-summary">${escapeHtml(getSummary(msg))}</span>
+      <span class="msg-index">#${index}</span>
+    </div>
+    <div class="msg-body"></div>
+  `;
+
+  div.querySelector('.msg-header').addEventListener('click', () => {
+    div.classList.toggle('expanded');
+  });
+
+  const body = div.querySelector('.msg-body');
+
+  // Reasoning
+  if (msg.reasoning_content) {
+    const r = document.createElement('div');
+    r.className = 'reasoning';
+    r.innerHTML = `<div class="reasoning-label">Thinking</div>${escapeHtml(msg.reasoning_content)}`;
+    body.appendChild(r);
+  }
+
+  // Content
+  if (msg.role === 'tool') {
+    body.appendChild(renderToolResult(msg));
+  } else if (msg.content) {
+    const p = document.createElement('div');
+    p.className = 'content-text';
+    p.textContent = msg.content;
+    body.appendChild(p);
+  }
+
+  // Tool calls
+  if (msg.tool_calls && msg.tool_calls.length) {
+    msg.tool_calls.forEach(tc => {
+      body.appendChild(renderToolCall(tc));
+    });
+  }
+
+  return div;
+}
+
+function renderToolCall(tc) {
+  const fn = tc.function || {};
+  const name = fn.name || 'unknown';
+  const argsRaw = fn.arguments || '';
+  const div = document.createElement('div');
+  div.className = 'tool-call';
+
+  let headerHtml = `
+    <div class="tool-call-header">
+      <span class="tool-name">${escapeHtml(name)}</span>
+      <span class="tool-id">${escapeHtml(tc.id || '')}</span>
+    </div>
+  `;
+
+  let bodyHtml = '';
+
+  if (name === 'bash') {
+    const args = tryParseJSON(argsRaw);
+    const cmd = args?.command || argsRaw;
+    bodyHtml = `<div class="bash-cmd"><span class="bash-prompt">$</span><span class="bash-text">${escapeHtml(cmd)}</span></div>`;
+  } else if (name === 'search_replace') {
+    const args = tryParseJSON(argsRaw);
+    if (args?.content) {
+      bodyHtml = renderDiffHtml(args.content, args.file_path);
+    } else {
+      bodyHtml = `<div class="json-args">${escapeHtml(formatJSON(argsRaw))}</div>`;
+    }
+  } else {
+    bodyHtml = renderSmartArgs(argsRaw, name);
+  }
+
+  div.innerHTML = headerHtml + bodyHtml;
+  return div;
+}
+
+function renderToolResult(msg) {
+  const frag = document.createDocumentFragment();
+  const content = msg.content || '';
+
+  // Parse structured tool results (key: value on first lines, then content)
+  if (msg.name === 'search_replace') {
+    const lines = content.split('\n');
+    const meta = [];
+    let contentStart = 0;
+
+    for (let i = 0; i < lines.length; i++) {
+      const match = lines[i].match(/^(\w[\w_]*): (.*)$/);
+      if (match && !match[1].startsWith('content')) {
+        meta.push({ key: match[1], value: match[2] });
+        contentStart = i + 1;
+      } else break;
+    }
+
+    if (meta.length) {
+      const metaDiv = document.createElement('div');
+      metaDiv.className = 'tool-meta';
+      meta.forEach(m => {
+        const item = document.createElement('span');
+        item.className = 'tool-meta-item';
+        item.innerHTML = `${escapeHtml(m.key)}: <span>${escapeHtml(m.value)}</span>`;
+        metaDiv.appendChild(item);
+      });
+      frag.appendChild(metaDiv);
+    }
+
+    // Find the diff content
+    const contentLine = lines.find(l => l.startsWith('content: '));
+    if (contentLine) {
+      const diffContent = contentLine.slice('content: '.length);
+      const diffEl = document.createElement('div');
+      diffEl.innerHTML = renderDiffHtml(diffContent, meta.find(m => m.key === 'file')?.value);
+      frag.appendChild(diffEl);
+    } else {
+      const remaining = lines.slice(contentStart).join('\n').trim();
+      if (remaining) {
+        const el = document.createElement('div');
+        el.innerHTML = renderDiffHtml(remaining, meta.find(m => m.key === 'file')?.value);
+        frag.appendChild(el);
+      }
+    }
+  } else {
+    // Generic tool result - render with smart content detection
+    const el = document.createElement('div');
+    el.innerHTML = renderSmartContent(content);
+    frag.appendChild(el);
+  }
+
+  return frag;
+}
+
+function renderDiffHtml(content, filePath) {
+  const lines = content.split('\n');
+  let html = '<div class="diff-block">';
+  if (filePath) {
+    html += `<div class="diff-file">${escapeHtml(filePath)}</div>`;
+  }
+
+  for (const line of lines) {
+    if (line.startsWith('<<<<<<< SEARCH') || line.startsWith('======= ') || line === '=======' || line.startsWith('>>>>>>> REPLACE')) {
+      html += `<div class="diff-line diff-marker">${escapeHtml(line)}</div>`;
+    } else {
+      // Determine context: between SEARCH..======= is deletion, between =======..REPLACE is addition
+      html += `<div class="diff-line">${escapeHtml(line)}</div>`;
+    }
+  }
+  html += '</div>';
+
+  // Better approach: parse sections
+  return renderSearchReplace(content, filePath);
+}
+
+function renderSearchReplace(content, filePath) {
+  const parts = [];
+  // Split by search/replace markers
+  const regex = /<<<<<<< SEARCH\n([\s\S]*?)\n=======\n([\s\S]*?)\n>>>>>>> REPLACE/g;
+  let match;
+  let lastIndex = 0;
+
+  const allContent = content;
+  while ((match = regex.exec(allContent)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push({ type: 'text', content: allContent.slice(lastIndex, match.index) });
+    }
+    parts.push({ type: 'diff', search: match[1], replace: match[2] });
+    lastIndex = regex.lastIndex;
+  }
+  if (lastIndex < allContent.length) {
+    parts.push({ type: 'text', content: allContent.slice(lastIndex) });
+  }
+
+  if (parts.length === 0 || (parts.length === 1 && parts[0].type === 'text')) {
+    // Not a valid search/replace, render as plain
+    let html = '<div class="diff-block">';
+    if (filePath) html += `<div class="diff-file">${escapeHtml(filePath)}</div>`;
+    const lines = content.split('\n');
+    for (const line of lines) {
+      if (line.startsWith('<<<<<<< SEARCH') || line === '=======' || line.startsWith('>>>>>>> REPLACE')) {
+        html += `<div class="diff-line diff-marker">${escapeHtml(line)}</div>`;
+      } else {
+        html += `<div class="diff-line">${escapeHtml(line)}</div>`;
+      }
+    }
+    html += '</div>';
+    return html;
+  }
+
+  let html = '<div class="diff-block">';
+  if (filePath) html += `<div class="diff-file">${escapeHtml(filePath)}</div>`;
+
+  for (const part of parts) {
+    if (part.type === 'text') {
+      const t = part.content.trim();
+      if (t) html += `<div class="diff-line">${escapeHtml(t)}</div>`;
+    } else {
+      html += `<div class="diff-line diff-marker"><<<<<<< SEARCH</div>`;
+      for (const line of part.search.split('\n')) {
+        html += `<div class="diff-line diff-del">${escapeHtml(line)}</div>`;
+      }
+      html += `<div class="diff-line diff-marker">=======</div>`;
+      for (const line of part.replace.split('\n')) {
+        html += `<div class="diff-line diff-add">${escapeHtml(line)}</div>`;
+      }
+      html += `<div class="diff-line diff-marker">>>>>>>> REPLACE</div>`;
+    }
+  }
+
+  html += '</div>';
+  return html;
+}
+
+function tryParseJSON(s) {
+  try { return JSON.parse(s); } catch { return null; }
+}
+
+function formatJSON(s) {
+  const obj = tryParseJSON(s);
+  if (obj) return JSON.stringify(obj, null, 2);
+  return s;
+}
+
+// Render tool call arguments with code-aware display
+function renderSmartArgs(argsRaw, toolName) {
+  const args = tryParseJSON(argsRaw);
+  if (!args || typeof args !== 'object') {
+    return `<div class="json-args">${escapeHtml(formatJSON(argsRaw))}</div>`;
+  }
+
+  let html = '';
+  const codeKeys = findCodeKeys(args);
+
+  if (codeKeys.length === 0) {
+    return `<div class="json-args">${escapeHtml(formatJSON(argsRaw))}</div>`;
+  }
+
+  // Render non-code fields as compact metadata
+  const metaFields = Object.entries(args).filter(([k]) => !codeKeys.includes(k));
+  if (metaFields.length) {
+    html += '<div class="tool-meta">';
+    for (const [k, v] of metaFields) {
+      const val = typeof v === 'object' ? JSON.stringify(v) : String(v);
+      html += `<span class="tool-meta-item">${escapeHtml(k)}: <span>${escapeHtml(truncate(val, 120))}</span></span>`;
+    }
+    html += '</div>';
+  }
+
+  // Render code fields as code blocks
+  for (const key of codeKeys) {
+    const val = String(args[key]);
+    // Check if it's a search/replace diff
+    if (val.includes('<<<<<<< SEARCH') && val.includes('>>>>>>> REPLACE')) {
+      const filePath = args.file_path || args.path || args.filename || null;
+      html += renderSearchReplace(val, filePath);
+    } else {
+      const label = codeKeys.length > 1 || metaFields.length ? `<div class="code-label">${escapeHtml(key)}</div>` : '';
+      html += `${label}<div class="code-block">${escapeHtml(val)}</div>`;
+    }
+  }
+
+  return html;
+}
+
+// Detect which keys in an args object contain code/multiline content
+function findCodeKeys(args) {
+  const codeKeys = [];
+  const codeHints = ['content', 'code', 'source', 'script', 'body', 'text', 'snippet',
+    'program', 'template', 'query', 'sql', 'html', 'css', 'js', 'yaml', 'xml',
+    'patch', 'diff', 'input', 'output', 'stdin', 'data', 'payload', 'markup',
+    'file_content', 'new_content', 'old_content', 'replacement', 'insert'];
+
+  for (const [key, val] of Object.entries(args)) {
+    if (typeof val !== 'string') continue;
+    const isMultiline = val.includes('\n') && val.split('\n').length > 2;
+    const isCodeKey = codeHints.some(h => key.toLowerCase().includes(h));
+    const looksLikeCode = isMultiline && (
+      /[{};()=]/.test(val) ||
+      /^\s*(def |class |function |import |#include|const |let |var |if |for |while |return )/m.test(val) ||
+      /<<<<<<< SEARCH/.test(val)
+    );
+    if (isCodeKey || looksLikeCode) {
+      codeKeys.push(key);
+    }
+  }
+  return codeKeys;
+}
+
+// Render tool result content with smart detection
+function renderSmartContent(content) {
+  if (!content) return '';
+
+  // Check for search/replace patterns
+  if (content.includes('<<<<<<< SEARCH') && content.includes('>>>>>>> REPLACE')) {
+    // Extract any metadata lines before the diff
+    const lines = content.split('\n');
+    let metaHtml = '';
+    let diffStart = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].startsWith('<<<<<<< SEARCH')) { diffStart = i; break; }
+      const m = lines[i].match(/^(\w[\w_]*): (.*)$/);
+      if (m) {
+        if (!metaHtml) metaHtml = '<div class="tool-meta">';
+        metaHtml += `<span class="tool-meta-item">${escapeHtml(m[1])}: <span>${escapeHtml(m[2])}</span></span>`;
+        diffStart = i + 1;
+      }
+    }
+    if (metaHtml) metaHtml += '</div>';
+    const diffContent = lines.slice(diffStart).join('\n');
+    return metaHtml + renderSearchReplace(diffContent, null);
+  }
+
+  // Check for structured key: value header + code body
+  const lines = content.split('\n');
+  let metaLines = [];
+  let bodyStart = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(\w[\w_]*): (.*)$/);
+    if (m && lines[i].length < 200) {
+      metaLines.push({ key: m[1], value: m[2] });
+      bodyStart = i + 1;
+    } else {
+      break;
+    }
+  }
+
+  const body = lines.slice(bodyStart).join('\n').trim();
+
+  if (metaLines.length && body) {
+    let html = '<div class="tool-meta">';
+    for (const m of metaLines) {
+      html += `<span class="tool-meta-item">${escapeHtml(m.key)}: <span>${escapeHtml(m.value)}</span></span>`;
+    }
+    html += '</div>';
+    html += `<div class="code-block">${escapeHtml(body)}</div>`;
+    return html;
+  }
+
+  return `<div class="code-block">${escapeHtml(content)}</div>`;
+}
+</script>
+</body>
+</html>
